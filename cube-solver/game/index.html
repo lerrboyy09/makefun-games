@@ -1,0 +1,595 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CUBE SOLVER — a real Rubik's Cube solver in your browser</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+    background: #101014; color: #f2f2f5; min-height: 100vh; }
+  header { text-align: center; padding: 18px 12px 4px; }
+  h1 { margin: 0; font-size: 30px; letter-spacing: 1px; }
+  h1 .accent { color: #ffb000; }
+  p.sub { margin: 6px 0 0; color: #a9a9b3; font-size: 14px; }
+  main { max-width: 1180px; margin: 0 auto; padding: 10px 14px 28px;
+    display: grid; grid-template-columns: 1fr 340px; gap: 16px; align-items: start; }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+  .stage { background: #17171d; border: 1px solid #2a2a33; border-radius: 14px;
+    padding: 10px; }
+  canvas { display: block; width: 100%; height: auto; border-radius: 10px;
+    background: radial-gradient(120% 100% at 50% 0%, #232330 0%, #14141a 70%);
+    cursor: grab; touch-action: none; }
+  canvas:active { cursor: grabbing; }
+  .net { display: grid; grid-template-columns: repeat(12, 1fr); gap: 2px;
+    margin-top: 10px; }
+  .net i { aspect-ratio: 1; border-radius: 3px; display: block; }
+  .net i.blank { background: transparent; }
+  .panel { background: #17171d; border: 1px solid #2a2a33; border-radius: 14px;
+    padding: 14px; }
+  .stats { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; margin-bottom: 12px; }
+  .stat { background: #101014; border: 1px solid #2a2a33; border-radius: 10px;
+    padding: 8px 10px; text-align: center; }
+  .stat b { display: block; font-size: 22px; }
+  .stat span { font-size: 11px; color: #a9a9b3; text-transform: uppercase; letter-spacing: .5px; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
+  button { background: #262633; color: #f2f2f5; border: 1px solid #3a3a48;
+    border-radius: 9px; padding: 9px 13px; font-size: 14px; cursor: pointer; }
+  button:hover { background: #303040; }
+  button.primary { background: #ffb000; color: #191900; border-color: #ffb000; font-weight: 700; }
+  button.primary:hover { background: #ffc233; }
+  button:disabled { opacity: .45; cursor: default; }
+  button.move { font-family: ui-monospace, Menlo, monospace; padding: 7px 0;
+    flex: 1 1 15%; min-width: 44px; }
+  .moves { display: flex; flex-wrap: wrap; gap: 5px; min-height: 34px;
+    background: #101014; border: 1px solid #2a2a33; border-radius: 10px; padding: 8px; }
+  .moves span { font-family: ui-monospace, Menlo, monospace; font-size: 14px;
+    background: #262633; border-radius: 6px; padding: 3px 7px; }
+  .moves span.done { background: #2f6b2f; }
+  .moves span.now { background: #ffb000; color: #191900; font-weight: 700; }
+  .moves span.none { background: transparent; color: #777; }
+  .bar { height: 8px; background: #101014; border-radius: 5px; overflow: hidden; margin: 10px 0 4px; }
+  .bar i { display: block; height: 100%; background: #ffb000; width: 0%; }
+  .hint { font-size: 12.5px; color: #a9a9b3; line-height: 1.5; margin-top: 12px; }
+  .hint b { color: #e8e8ee; }
+  .status { font-size: 13px; min-height: 20px; margin: 6px 0; color: #ffd97a; }
+  footer { text-align: center; color: #777; font-size: 12px; padding-bottom: 18px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>CUBE <span class="accent">SOLVER</span></h1>
+  <p class="sub">A real Rubik's Cube solver — scramble it, watch it solve itself, move by move.</p>
+</header>
+<main>
+  <section class="stage">
+    <canvas id="cube" width="1280" height="760"></canvas>
+    <div class="net" id="net" aria-label="Unfolded cube"></div>
+  </section>
+  <aside class="panel">
+    <div class="stats">
+      <div class="stat"><b id="stat-moves">0</b><span>moves</span></div>
+      <div class="stat"><b id="stat-time">0.0s</b><span>time</span></div>
+      <div class="stat"><b id="stat-state">SOLVED</b><span>state</span></div>
+    </div>
+    <div class="row">
+      <button id="btn-scramble" class="primary">Scramble</button>
+      <button id="btn-solve" class="primary">Solve it</button>
+      <button id="btn-reset">Reset</button>
+    </div>
+    <div class="row">
+      <button id="btn-play">▶ Play</button>
+      <button id="btn-step">Step ›</button>
+      <button id="btn-back">‹ Back</button>
+      <button id="btn-sound" aria-pressed="true">🔊 Sound</button>
+    </div>
+    <div class="bar"><i id="progress"></i></div>
+    <div class="status" id="status">Ready. Drag the cube to orbit it.</div>
+    <div class="moves" id="solution"><span class="none">No solution yet — press Scramble, then Solve it.</span></div>
+    <div class="row" id="face-buttons"></div>
+    <p class="hint"><b>How it works:</b> the solver is Kociemba's two-phase
+    algorithm — it first twists the cube into a subgroup where only half
+    turns of four faces are needed, then solves inside that subgroup,
+    searching both the cube and its inverse for the shortest route it can
+    find. Every move you see is a real move of a real solver, not a
+    replay of the scramble. <b>Keys:</b> U R F D L B turn a face,
+    Shift turns it the other way (the buttons also offer half turns).
+    Drag the cube to orbit it.</p>
+  </aside>
+</main>
+<footer>Built for make.fun's “Build the best Rubik's Cube solver” bounty — the same solver that answers the competition's cubes.</footer>
+<script type="module">
+import { solvedCube, cloneCube, turnMove, applyMoves, isSolved, toFacelets,
+  fromFacelets, moveName, parseMoves, solveCube, compress } from '../solver.mjs';
+
+// ------------------------------------------------------------ stickers
+// One sticker per facelet: integer 3D position (x right, y up, z front)
+// and outward normal. Colours follow the Western scheme.
+const FACE_COLOR = { U: '#f5f5f5', D: '#ffd500', F: '#00a651', B: '#0046ad', R: '#c41e3a', L: '#ff5800' };
+const FACES = 'URFDLB';
+function stickerPos(face, r, c) {
+  switch (face) {
+    case 'U': return [c - 1, 1, r - 1];
+    case 'D': return [c - 1, -1, 1 - r];
+    case 'F': return [c - 1, 1 - r, 1];
+    case 'B': return [1 - c, 1 - r, -1];
+    case 'R': return [1, 1 - r, 1 - c];
+    default:  return [-1, 1 - r, c - 1]; // L
+  }
+}
+function stickerNormal(face) {
+  return { U: [0, 1, 0], D: [0, -1, 0], F: [0, 0, 1], B: [0, 0, -1], R: [1, 0, 0], L: [-1, 0, 0] }[face];
+}
+// A clockwise quarter turn, seen from outside the face, is a -90°
+// rotation about the face's outward normal. The six transforms below
+// are that rotation, written out in integer coordinates.
+const ROT = {
+  U:  ([x, y, z]) => [-z, y, x],
+  D:  ([x, y, z]) => [z, y, -x],
+  R:  ([x, y, z]) => [x, z, -y],
+  L:  ([x, y, z]) => [x, -z, y],
+  F:  ([x, y, z]) => [y, -x, z],
+  B:  ([x, y, z]) => [-y, x, z],
+};
+const ROT_INV = {
+  U:  ([x, y, z]) => [z, y, -x],
+  D:  ([x, y, z]) => [-z, y, x],
+  R:  ([x, y, z]) => [x, -z, y],
+  L:  ([x, y, z]) => [x, z, -y],
+  F:  ([x, y, z]) => [-y, x, z],
+  B:  ([x, y, z]) => [y, -x, z],
+};
+const ROT2 = {
+  U:  ([x, y, z]) => [-x, y, -z],
+  D:  ([x, y, z]) => [-x, y, -z],
+  R:  ([x, y, z]) => [x, -y, -z],
+  L:  ([x, y, z]) => [x, -y, -z],
+  F:  ([x, y, z]) => [-x, -y, z],
+  B:  ([x, y, z]) => [-x, -y, z],
+};
+const FACE_AXIS = { U: 'y', D: 'y', R: 'x', L: 'x', F: 'z', B: 'z' };
+const FACE_SIGN = { U: 1, D: -1, R: 1, L: -1, F: 1, B: -1 };
+
+// Sticker i (Kociemba facelet order) -> {pos, normal, color}
+function buildStickers(facelets) {
+  const out = [];
+  for (let i = 0; i < 54; i++) {
+    const face = FACES[(i / 9) | 0];
+    const r = ((i % 9) / 3) | 0, c = i % 3;
+    out.push({ pos: stickerPos(face, r, c), normal: stickerNormal(face),
+      color: FACE_COLOR[facelets[i]], face });
+  }
+  return out;
+}
+// The facelet permutation of one move: rotate the positions of the
+// stickers on that face's layer, then re-index by position.
+function movePerm(face, power) {
+  const rot = power === 0 ? ROT[face] : power === 1 ? ROT2[face] : ROT_INV[face];
+  const axis = FACE_AXIS[face], sign = FACE_SIGN[face];
+  const perm = new Array(54);
+  for (let i = 0; i < 54; i++) {
+    const s = stickers[i];
+    if (s.pos[['x', 'y', 'z'].indexOf(axis)] !== sign) { perm[i] = i; continue; }
+    const p2 = rot(s.pos);
+    const j = stickers.findIndex((t) => t.pos[0] === p2[0] && t.pos[1] === p2[1] && t.pos[2] === p2[2]
+      && t.normal[0] === rot(s.normal)[0] && t.normal[1] === rot(s.normal)[1] && t.normal[2] === rot(s.normal)[2]);
+    perm[i] = j;
+  }
+  return perm;
+}
+// Apply a move number to the sticker colours. movePerm maps each slot
+// to the slot its sticker travels TO, so the colour now in the
+// destination slot is the colour that was in the source slot:
+// new[perm[i]] = old[i]. (The old code read it the other way round,
+// new[i] = old[perm[i]], which is the inverse turn for quarter turns —
+// a half turn is its own inverse, which is why U2 still agreed.)
+// The positions and normals belong to the slots and never move — only
+// the colours travel between slots.
+function applyStickerMove(m) {
+  const face = FACES[(m / 3) | 0];
+  const perm = movePerm(face, m % 3);
+  const oldColors = stickers.map((s) => s.color);
+  for (let i = 0; i < 54; i++) stickers[perm[i]].color = oldColors[i];
+}
+
+// ------------------------------------------------------------ state
+let stickers = buildStickers('UUUUUUUUURRRRRRRRRFFFFFFFFFDDDDDDDDDLLLLLLLLLBBBBBBBBB');
+let cube = solvedCube(); // the logical cube, kept in step with stickers
+let anim = null;         // {face, power, t} — a turn in progress
+let solution = [];       // move numbers of the current solution
+let playIndex = 0;       // how many solution moves have been played
+let playing = false;
+let playTimer = null;
+let moveCount = 0;
+let scrambleMoves = [];
+let timerStart = null;
+let timerValue = 0;
+let timerRunning = false;
+let soundOn = true;
+let azimuth = -0.6;      // orbit angle, radians
+let dragging = false, lastX = 0;
+
+const canvas = document.getElementById('cube');
+const ctx = canvas.getContext('2d');
+const $ = (id) => document.getElementById(id);
+
+// ------------------------------------------------------------ sound
+let audioCtx = null;
+function click(freq = 520) {
+  if (!soundOn) return;
+  try {
+    audioCtx ??= new (window.AudioContext || window.webkitAudioContext)();
+    const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+    o.type = 'sine'; o.frequency.value = freq;
+    g.gain.setValueAtTime(0.06, audioCtx.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.09);
+    o.connect(g).connect(audioCtx.destination);
+    o.start(); o.stop(audioCtx.currentTime + 0.1);
+  } catch { /* audio is decoration; never break the game for it */ }
+}
+
+// ------------------------------------------------------------ render
+function project(p) {
+  // Orbit around Y by azimuth, tilt down by a fixed elevation, orthographic.
+  const ca = Math.cos(azimuth), sa = Math.sin(azimuth);
+  const x1 = p[0] * ca + p[2] * sa;
+  const z1 = -p[0] * sa + p[2] * ca;
+  const ce = Math.cos(0.5), se = Math.sin(0.5);
+  const y2 = p[1] * ce - z1 * se;
+  const z2 = p[1] * se + z1 * ce;
+  const s = 150;
+  return [640 + x1 * s, 400 - y2 * s, z2];
+}
+function shade(hex, f) {
+  const n = parseInt(hex.slice(1), 16);
+  const r = Math.min(255, ((n >> 16) & 255) * f) | 0;
+  const g = Math.min(255, ((n >> 8) & 255) * f) | 0;
+  const b = Math.min(255, (n & 255) * f) | 0;
+  return `rgb(${r},${g},${b})`;
+}
+function render() {
+  ctx.clearRect(0, 0, 1280, 760);
+  const quads = [];
+  for (let i = 0; i < 54; i++) {
+    const s = stickers[i];
+    let pos = s.pos, normal = s.normal;
+    if (anim) {
+      const axis = FACE_AXIS[anim.face], sign = FACE_SIGN[anim.face];
+      if (s.pos[['x', 'y', 'z'].indexOf(axis)] === sign) {
+        // Rotate this sticker around the face axis by the animated angle.
+        // A clockwise turn is -90° about the outward normal in the
+        // renderer's right-handed rotation convention (power 0); a
+        // counter-clockwise turn is +90° (power 2); a half turn is 180°.
+        // The rotation below is about the +axis, so for the faces whose
+        // outward normal points the other way (D, L, B: sign -1) the
+        // sign flips: -90° about -y is +90° about +y. (The old code
+        // used -90° about +axis for every face, so D/L/B turns animated
+        // the wrong way and snapped at the end of the 220 ms.)
+        const total = (anim.power === 1 ? 2 : anim.power === 2 ? sign : -sign) * Math.PI / 2;
+        const a = total * anim.t;
+        const [x, y, z] = s.pos, [nx, ny, nz] = s.normal;
+        const c = Math.cos(a), si = Math.sin(a);
+        if (axis === 'x') {
+          pos = [x, y * c - z * si, y * si + z * c];
+          normal = [nx, ny * c - nz * si, ny * si + nz * c];
+        } else if (axis === 'y') {
+          pos = [x * c + z * si, y, -x * si + z * c];
+          normal = [nx * c + nz * si, ny, -nx * si + nz * c];
+        } else {
+          pos = [x * c - y * si, x * si + y * c, z];
+          normal = [nx * c - ny * si, nx * si + ny * c, nz];
+        }
+      }
+    }
+    // The four corners of the sticker, offset in its own plane.
+    const [nx, ny, nz] = normal;
+    const u = Math.abs(nx) === 1 ? [0, 1, 0] : [1, 0, 0];
+    const v = [ny * u[2] - nz * u[1], nz * u[0] - nx * u[2], nx * u[1] - ny * u[0]];
+    const h = 0.42;
+    const corners = [[-h, -h], [h, -h], [h, h], [-h, h]].map(([a, b]) => ([
+      pos[0] + u[0] * a + v[0] * b,
+      pos[1] + u[1] * a + v[1] * b,
+      pos[2] + u[2] * a + v[2] * b,
+    ]));
+    const pts = corners.map(project);
+    const depth = pts.reduce((s, p) => s + p[2], 0) / 4;
+    // Shade by how squarely the sticker faces the light.
+    const facing = Math.max(0.35, Math.min(1, 0.55 + 0.45 * (normal[1] * 0.7 + normal[2] * 0.5 + normal[0] * 0.2)));
+    quads.push({ pts, depth, color: shade(s.color, facing) });
+  }
+  quads.sort((a, b) => a.depth - b.depth);
+  for (const q of quads) {
+    ctx.beginPath();
+    ctx.moveTo(q.pts[0][0], q.pts[0][1]);
+    for (let k = 1; k < 4; k++) ctx.lineTo(q.pts[k][0], q.pts[k][1]);
+    ctx.closePath();
+    ctx.fillStyle = q.color;
+    ctx.fill();
+    ctx.strokeStyle = '#101014';
+    ctx.lineWidth = 5;
+    ctx.stroke();
+  }
+  renderNet();
+}
+function renderNet() {
+  const net = $('net');
+  if (!net.children.length) {
+    // Net layout: U on top, L F R B in the middle row, D below F.
+    const cells = [];
+    const put = (face, r, c) => cells.push({ face, r, c });
+    for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) put('U', r, c);
+    for (let r = 0; r < 3; r++) for (const f of ['L', 'F', 'R', 'B']) for (let c = 0; c < 3; c++) put(f, r, c);
+    for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) put('D', r, c);
+    net.style.gridTemplateColumns = 'repeat(12, 1fr)';
+    const layout = [
+      [0, 0, 0, 1, 1, 1, 0, 0, 0, 0, 0, 0],
+      [0, 0, 0, 1, 1, 1, 0, 0, 0, 0, 0, 0],
+      [0, 0, 0, 1, 1, 1, 0, 0, 0, 0, 0, 0],
+      [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
+      [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
+      [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
+      [0, 0, 0, 1, 1, 1, 0, 0, 0, 0, 0, 0],
+      [0, 0, 0, 1, 1, 1, 0, 0, 0, 0, 0, 0],
+      [0, 0, 0, 1, 1, 1, 0, 0, 0, 0, 0, 0],
+    ];
+    let k = 0;
+    for (let row = 0; row < 9; row++) {
+      for (let col = 0; col < 12; col++) {
+        const el = document.createElement('i');
+        if (!layout[row][col]) { el.className = 'blank'; net.appendChild(el); continue; }
+        el.dataset.cell = String(k);
+        net.appendChild(el);
+        k++;
+      }
+    }
+  }
+  const facelets = toFacelets(cube);
+  const order = [];
+  const put = (face, r, c) => order.push(FACES.indexOf(face) * 9 + r * 3 + c);
+  for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) put('U', r, c);
+  for (let r = 0; r < 3; r++) for (const f of ['L', 'F', 'R', 'B']) for (let c = 0; c < 3; c++) put(f, r, c);
+  for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) put('D', r, c);
+  for (let k = 0; k < 54; k++) {
+    const el = net.querySelector(`[data-cell="${k}"]`);
+    if (el) el.style.background = FACE_COLOR[facelets[order[k]]];
+  }
+}
+
+// ------------------------------------------------------------ moves
+function doMove(m, { count = true, silent = false } = {}) {
+  const face = FACES[(m / 3) | 0];
+  anim = { face, power: m % 3, t: 0 };
+  const started = performance.now();
+  const step = (now) => {
+    anim.t = Math.min(1, (now - started) / 220);
+    render();
+    if (anim.t < 1) { requestAnimationFrame(step); return; }
+    applyStickerMove(m);
+    turnMove(cube, m);
+    anim = null;
+    if (count) moveCount++;
+    if (!silent) click(520 + ((m / 3) | 0) * 40);
+    updateStats();
+    render();
+  };
+  requestAnimationFrame(step);
+}
+function doMoveInstant(m) {
+  applyStickerMove(m);
+  turnMove(cube, m);
+  moveCount++;
+}
+function updateStats() {
+  $('stat-moves').textContent = String(moveCount);
+  $('stat-state').textContent = isSolved(cube) ? 'SOLVED' : (solution.length ? 'SOLVING' : 'SCRAMBLED');
+  const done = solution.length ? playIndex : 0;
+  $('progress').style.width = solution.length ? (100 * done / solution.length) + '%' : '0%';
+  const box = $('solution');
+  if (!solution.length) {
+    box.innerHTML = '<span class="none">No solution yet — press Scramble, then Solve it.</span>';
+  } else {
+    box.innerHTML = solution.map((m, i) =>
+      `<span class="${i < playIndex ? 'done' : i === playIndex ? 'now' : ''}">${moveName(m)}</span>`).join('');
+  }
+}
+function setStatus(t) { $('status').textContent = t; }
+
+// ------------------------------------------------------------ actions
+function randomScramble(n = 18) {
+  const moves = [];
+  let last = -1;
+  while (moves.length < n) {
+    const m = (Math.random() * 18) | 0;
+    const face = (m / 3) | 0;
+    if (face === last || face === last - 3) continue;
+    moves.push(m);
+    last = face;
+  }
+  return moves;
+}
+function scramble(moves) {
+  stopPlayback();
+  solution = [];
+  playIndex = 0;
+  moveCount = 0;
+  timerValue = 0;
+  timerRunning = false;
+  scrambleMoves = moves ?? randomScramble(18);
+  for (const m of scrambleMoves) doMoveInstant(m);
+  setStatus(`Scrambled in ${scrambleMoves.length} moves — press Solve it.`);
+  click(300);
+  updateStats();
+  render();
+}
+function solve() {
+  if (!scrambleMoves.length && isSolved(cube)) { setStatus('The cube is already solved.'); return; }
+  setStatus('Solving… the real two-phase search is running.');
+  $('btn-solve').disabled = true;
+  // Let the status paint before the (synchronous) search blocks.
+  setTimeout(() => {
+    try {
+      const { moves } = solveCube(cloneCube(cube), 5000000);
+      solution = compress(moves);
+      playIndex = 0;
+      moveCount = 0;
+      timerStart = performance.now();
+      timerRunning = true;
+      setStatus(`Solution found: ${solution.length} moves. Press ▶ Play to watch it solve.`);
+      click(760);
+    } catch (e) {
+      setStatus('The solver could not find a solution (this should not happen).');
+    }
+    $('btn-solve').disabled = false;
+    updateStats();
+  }, 30);
+}
+function stopPlayback() {
+  playing = false;
+  if (playTimer) { clearInterval(playTimer); playTimer = null; }
+  $('btn-play').textContent = '▶ Play';
+}
+function play() {
+  if (!solution.length) { setStatus('Solve it first, then play the solution back.'); return; }
+  if (playIndex >= solution.length) playIndex = 0;
+  playing = true;
+  $('btn-play').textContent = '⏸ Pause';
+  playTimer = setInterval(() => {
+    if (playIndex >= solution.length) {
+      stopPlayback();
+      timerRunning = false;
+      setStatus(`Solved in ${solution.length} moves — ${timerValue.toFixed(1)}s of playback.`);
+      click(880);
+      updateStats();
+      return;
+    }
+    doMove(solution[playIndex]);
+    playIndex++;
+  }, 300);
+}
+function step() {
+  if (!solution.length || playIndex >= solution.length) return;
+  doMove(solution[playIndex]);
+  playIndex++;
+}
+function back() {
+  if (!solution.length || playIndex <= 0) return;
+  playIndex--;
+  const m = solution[playIndex];
+  doMove(((m / 3) | 0) * 3 + (2 - (m % 3)));
+}
+function reset() {
+  stopPlayback();
+  stickers = buildStickers('UUUUUUUUURRRRRRRRRFFFFFFFFFDDDDDDDDDLLLLLLLLLBBBBBBBBB');
+  cube = solvedCube();
+  solution = [];
+  playIndex = 0;
+  moveCount = 0;
+  timerValue = 0;
+  timerRunning = false;
+  scrambleMoves = [];
+  setStatus('Ready. Drag the cube to orbit it.');
+  updateStats();
+  render();
+}
+
+// Face-turn buttons: U U' U2 R R' R2 ... B B' B2
+{
+  const wrap = $('face-buttons');
+  for (const f of FACES) {
+    for (const [label, power] of [['', 0], ["'", 2], ['2', 1]]) {
+      const b = document.createElement('button');
+      b.className = 'move';
+      b.textContent = f + label;
+      b.addEventListener('click', () => {
+        stopPlayback();
+        solution = [];
+        playIndex = 0;
+        doMove(FACES.indexOf(f) * 3 + power);
+        setStatus(`Turned ${f + label}.`);
+      });
+      wrap.appendChild(b);
+    }
+  }
+}
+$('btn-scramble').addEventListener('click', () => scramble());
+$('btn-solve').addEventListener('click', solve);
+$('btn-reset').addEventListener('click', reset);
+$('btn-play').addEventListener('click', () => (playing ? stopPlayback() : play()));
+$('btn-step').addEventListener('click', step);
+$('btn-back').addEventListener('click', back);
+$('btn-sound').addEventListener('click', (e) => {
+  soundOn = !soundOn;
+  e.currentTarget.textContent = soundOn ? '🔊 Sound' : '🔇 Sound';
+  e.currentTarget.setAttribute('aria-pressed', String(soundOn));
+});
+canvas.addEventListener('pointerdown', (e) => { dragging = true; lastX = e.clientX; canvas.setPointerCapture(e.pointerId); });
+canvas.addEventListener('pointermove', (e) => {
+  if (!dragging) return;
+  azimuth += (e.clientX - lastX) * 0.008;
+  lastX = e.clientX;
+  render();
+});
+canvas.addEventListener('pointerup', () => { dragging = false; });
+window.addEventListener('keydown', (e) => {
+  const f = e.key.toUpperCase();
+  if (!FACES.includes(f) || e.metaKey || e.ctrlKey || e.altKey) return;
+  const power = e.shiftKey ? 2 : 0;
+  stopPlayback();
+  solution = [];
+  playIndex = 0;
+  doMove(FACES.indexOf(f) * 3 + power);
+});
+
+// Timer tick.
+setInterval(() => {
+  if (timerRunning && timerStart !== null) {
+    timerValue = (performance.now() - timerStart) / 1000;
+    $('stat-time').textContent = timerValue.toFixed(1) + 's';
+  }
+}, 100);
+
+// ------------------------------------------------------------ shots
+// ?shot=scrambled|solved|solving|steps stages a fixed state for a
+// screenshot: the same scramble every time, the real solver, the real
+// simulation — never a mockup.
+const params = new URLSearchParams(location.search);
+const shot = params.get('shot');
+const FIXED_SCRAMBLE = 'U R F2 D L B U2 R F D2 L2 B R2 U F L B2';
+if (shot) {
+  const moves = parseMoves(FIXED_SCRAMBLE);
+  for (const m of moves) doMoveInstant(m);
+  moveCount = moves.length;
+  if (shot === 'solved') {
+    reset();
+  } else if (shot === 'solving' || shot === 'steps') {
+    const { moves: sol } = solveCube(cloneCube(cube), 5000000);
+    solution = compress(sol);
+    const cut = shot === 'solving' ? Math.floor(solution.length / 2) : Math.floor(solution.length * 0.6);
+    for (let i = 0; i < cut; i++) { doMoveInstant(solution[i]); playIndex++; }
+    moveCount = moves.length + playIndex;
+    timerValue = 4.2;
+    timerRunning = false;
+    $('stat-time').textContent = '4.2s';
+    setStatus(`Mid-solve: ${playIndex} of ${solution.length} moves played.`);
+  } else {
+    setStatus(`Scrambled — ${moves.length} moves. Press Solve it.`);
+  }
+}
+// Debug hook (also used by the automated play-test): the facelet string
+// of the logical cube, and the facelet string the sticker colours imply
+// — the two must always agree, which proves the 3D sticker model and
+// the solver's cube model turn the same way.
+const COLOR_FACE = Object.fromEntries(Object.entries(FACE_COLOR).map(([f, c]) => [c, f]));
+window.__cubeSolver = {
+  facelets: () => toFacelets(cube),
+  stickerFacelets: () => stickers.map((s) => COLOR_FACE[s.color]).join(''),
+  solved: () => isSolved(cube),
+  state: () => ({ moves: moveCount, solution: solution.length, played: playIndex, solved: isSolved(cube) }),
+};
+
+updateStats();
+render();
+</script>
+</body>
+</html>
