@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WORDMAZE — walk the word to the exit</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main id="stage">
+  <canvas id="game" width="1280" height="720" aria-label="WORDMAZE — a maze where every step must keep the word real"></canvas>
+  <pre id="selftest" aria-live="polite"></pre>
+  <p id="fallback">WORDMAZE — a word game where the word IS the maze. Walk letter by letter:
+  every step must keep a real English word alive. Reach the EXIT with a finished
+  word of the target length. Arrow keys / WASD or click to walk. 3 levels, 3 hearts.</p>
+</main>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>

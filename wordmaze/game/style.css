@@ -1,0 +1,57 @@
+/* WORDMAZE — page chrome. One job: centre the canvas on a dark page. */
+html, body {
+  margin: 0;
+  padding: 0;
+  background: #171208;
+  color: #f8f0d8;
+  font-family: Georgia, 'Times New Roman', serif;
+}
+
+#stage {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 12px;
+  box-sizing: border-box;
+}
+
+#game {
+  width: min(1280px, 96vw);
+  height: auto;
+  display: block;
+  border: 3px solid #4a3418;
+  border-radius: 10px;
+  background: #171208;
+  cursor: pointer;
+}
+
+#selftest {
+  display: none;
+  white-space: pre-wrap;
+  max-width: 1280px;
+  width: 96vw;
+  background: #221a0e;
+  border: 1px solid #4a3418;
+  border-radius: 8px;
+  padding: 12px 16px;
+  font: 14px/1.5 monospace;
+  color: #f8f0d8;
+  box-sizing: border-box;
+}
+
+#selftest:not(:empty) {
+  display: block;
+}
+
+#fallback {
+  max-width: 1280px;
+  width: 96vw;
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.5;
+  color: #a68d5f;
+  box-sizing: border-box;
+}
